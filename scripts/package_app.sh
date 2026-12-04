@@ -55,12 +55,12 @@ cat > "$APP_BUNDLE/Contents/Info.plist" <<EOF
 </plist>
 EOF
 
-SIGN_IDENTITY="${SIGN_IDENTITY:--}"
-if [ "$SIGN_IDENTITY" = "-" ]; then
-    codesign --force --deep --sign - "$APP_BUNDLE"
-else
-    codesign --force --deep --options runtime --timestamp --sign "$SIGN_IDENTITY" "$APP_BUNDLE"
+if [ -z "${SIGN_IDENTITY:-}" ]; then
+    SIGN_IDENTITY="$(security find-identity -v -p codesigning 2>/dev/null | awk -F'"' '/Apple Development:|Developer ID Application:/{print $2; exit}')"
+    SIGN_IDENTITY="${SIGN_IDENTITY:--}"
 fi
+codesign --force --deep --sign "$SIGN_IDENTITY" "$APP_BUNDLE"
+echo "Signed with: $SIGN_IDENTITY"
 
 DMG_STAGE="$DIST_DIR/dmg_stage"
 mkdir -p "$DMG_STAGE"
