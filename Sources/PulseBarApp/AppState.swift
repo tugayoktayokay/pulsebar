@@ -273,7 +273,7 @@ final class AppState: ObservableObject {
             parts.append(String(format: "CPU %d%%", Int(snapshot.cpuPercent.rounded())))
         }
         if settings.showRAMInMenuBar {
-            parts.append("RAM \(SystemSnapshot.formatGB(snapshot.memoryUsedGB))")
+            parts.append(String(format: "RAM %d%%", Int(snapshot.memoryPercent.rounded())))
         }
         let body = parts.isEmpty ? "" : parts.joined(separator: " · ")
         if isAwake {

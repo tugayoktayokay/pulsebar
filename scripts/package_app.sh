@@ -56,7 +56,10 @@ cat > "$APP_BUNDLE/Contents/Info.plist" <<EOF
 EOF
 
 if [ -z "${SIGN_IDENTITY:-}" ]; then
-    SIGN_IDENTITY="$(security find-identity -v -p codesigning 2>/dev/null | awk -F'"' '/Apple Development:|Developer ID Application:/{print $2; exit}')"
+    SIGN_IDENTITY="$(security find-identity -v -p codesigning 2>/dev/null | awk -F'"' '/"OpenSuite OSS"/{print $2; exit}')"
+    if [ -z "$SIGN_IDENTITY" ]; then
+        SIGN_IDENTITY="$(security find-identity -v -p codesigning 2>/dev/null | awk -F'"' '/Developer ID Application:/{print $2; exit}')"
+    fi
     SIGN_IDENTITY="${SIGN_IDENTITY:--}"
 fi
 codesign --force --deep --sign "$SIGN_IDENTITY" "$APP_BUNDLE"
