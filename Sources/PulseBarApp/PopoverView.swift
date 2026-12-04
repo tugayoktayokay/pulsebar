@@ -44,6 +44,8 @@ struct PopoverView: View {
             .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
         .frame(width: 360, height: 470)
+        .background(.thickMaterial)
+        .scrollIndicators(.hidden)
     }
 
     // MARK: - Header
@@ -126,21 +128,22 @@ struct PopoverView: View {
         } label: {
             HStack(spacing: 4) {
                 Image(systemName: icon).font(.system(size: 11))
-                Text(title).font(.system(size: 11, weight: active ? .semibold : .regular))
+                Text(title).font(.system(size: 11, weight: active ? .semibold : .medium))
                 if let b = badge, b > 0 {
                     Text("\(b)")
                         .font(.system(size: 9, weight: .bold))
-                        .padding(.horizontal, 4)
+                        .padding(.horizontal, 4.5)
                         .padding(.vertical, 1)
-                        .background(active ? Color.accentColor.opacity(0.2) : Color.primary.opacity(0.08))
+                        .background(active ? Color.white.opacity(0.24) : Color.primary.opacity(0.10))
+                        .foregroundStyle(active ? Color.white : Color.primary.opacity(0.85))
                         .clipShape(Capsule())
                 }
             }
             .frame(maxWidth: .infinity)
             .padding(.vertical, 5)
-            .background(active ? Color.accentColor.opacity(0.14) : Color.clear)
-            .foregroundColor(active ? .accentColor : .secondary)
-            .clipShape(RoundedRectangle(cornerRadius: 7))
+            .background(active ? AnyShapeStyle(Color.accentColor.gradient) : AnyShapeStyle(Color.primary.opacity(0.05)))
+            .foregroundStyle(active ? Color.white : Color.primary.opacity(0.82))
+            .clipShape(RoundedRectangle(cornerRadius: 7, style: .continuous))
         }
         .buttonStyle(.plain)
     }
@@ -321,12 +324,14 @@ struct PopoverView: View {
                             state.refreshPorts()
                         } label: {
                             Text(L10n.t("Tümü (\(state.listeningPorts.count))", "All (\(state.listeningPorts.count))", lang: lang))
-                                .font(.system(size: 10, weight: .medium))
+                                .font(.system(size: 10.5, weight: .semibold))
+                                .foregroundStyle(.primary.opacity(0.85))
+                                .padding(.horizontal, 7)
+                                .padding(.vertical, 2)
+                                .background(Color.primary.opacity(0.09), in: Capsule())
                         }
                         .buttonStyle(.plain)
-                        .foregroundColor(.accentColor)
                     }
-
                     if state.listeningPorts.isEmpty {
                         Text(L10n.t("Dinleyen TCP port yok", "No listening TCP ports", lang: lang))
                             .font(.system(size: 11))
@@ -448,10 +453,13 @@ struct PopoverView: View {
 
     private func portRow(_ item: ListeningPort) -> some View {
         HStack(spacing: 8) {
-            Text(":\(item.port)")
-                .font(.system(size: 12, weight: .bold, design: .monospaced))
-                .foregroundColor(.accentColor)
-                .frame(width: 54, alignment: .leading)
+            Text(":\(String(item.port))")
+                .font(.system(size: 11.5, weight: .bold, design: .monospaced))
+                .foregroundStyle(.primary)
+                .padding(.horizontal, 6)
+                .padding(.vertical, 2.5)
+                .background(Color.accentColor.opacity(0.28), in: RoundedRectangle(cornerRadius: 5, style: .continuous))
+                .frame(minWidth: 54, alignment: .leading)
 
             VStack(alignment: .leading, spacing: 1) {
                 Text(item.processName)
