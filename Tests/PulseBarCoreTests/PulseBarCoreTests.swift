@@ -27,7 +27,37 @@ final class PulseBarCoreTests: XCTestCase {
         let snap = sampler.sample()
         XCTAssertGreaterThan(snap.memoryTotalGB, 1.0)
         XCTAssertGreaterThan(snap.memoryUsedGB, 0.1)
+        XCTAssertGreaterThan(snap.memoryBreakdown.appGB + snap.memoryBreakdown.wiredGB, 0.05)
         XCTAssertGreaterThan(snap.diskTotalGB, 1.0)
+        XCTAssertGreaterThan(snap.coreCount, 0)
+        XCTAssertGreaterThan(snap.uptimeSeconds, 0)
+    }
+
+    func testProcessMonitorParsesAndSortsMemoryAndCPU() {
+        let sample = """
+          101  12.5 524288 tugay /Applications/Google Chrome.app/Contents/MacOS/Google Chrome
+          202  85.0 131072 tugay /usr/local/bin/node
+          303   0.4 1048576 tugay /opt/homebrew/bin/llama-server
+          bad line
+        """
+
+        let byMem = ProcessMonitor.parsePsOutput(sample, sortBy: .memory, limit: 10)
+        XCTAssertEqual(byMem.count, 3)
+        XCTAssertEqual(byMem[0].pid, 303)
+        XCTAssertEqual(byMem[0].name, "llama-server")
+        XCTAssertEqual(byMem[0].memoryMB, 1024.0, accuracy: 0.1)
+        XCTAssertEqual(byMem[1].name, "Google Chrome")
+
+        let byCPU = ProcessMonitor.parsePsOutput(sample, sortBy: .cpu, limit: 2)
+        XCTAssertEqual(byCPU.count, 2)
+        XCTAssertEqual(byCPU[0].pid, 202)
+        XCTAssertEqual(byCPU[0].cpuPercent, 85.0, accuracy: 0.01)
+    }
+
+    func testNetworkThroughputFormatting() {
+        XCTAssertEqual(NetworkThroughput.formatSpeed(0), "0 KB/s")
+        XCTAssertEqual(NetworkThroughput.formatSpeed(512 * 1024), "512 KB/s")
+        XCTAssertEqual(NetworkThroughput.formatSpeed(2.5 * 1_048_576), "2.5 MB/s")
     }
 
     func testAwakeControllerStartStopAndExpiration() {

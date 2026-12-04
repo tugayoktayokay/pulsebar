@@ -77,7 +77,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         pop.behavior = .transient
         pop.animates = false
         pop.delegate = self
-        pop.contentSize = NSSize(width: 360, height: 470)
+        pop.contentSize = NSSize(width: 384, height: 520)
         let host = NSHostingController(rootView: PopoverView(state: state))
         host.sizingOptions = .preferredContentSize
         pop.contentViewController = host

@@ -13,6 +13,12 @@ final class AppState: ObservableObject {
     @Published var awakeRemaining: String?
     @Published var listeningPorts: [ListeningPort] = []
     @Published var isScanningPorts: Bool = false
+    @Published var topProcesses: [RunningProcess] = []
+    @Published var processSort: ProcessSortMode = .memory
+    @Published var isScanningProcesses: Bool = false
+    @Published var processFeedback: String?
+    @Published var cpuHistory: [Double] = []
+    @Published var ramHistory: [Double] = []
     @Published var hostResults: [UUID: HostProbeResult] = [:]
     @Published var isProbingHosts: Bool = false
     @Published var launchAtLogin: Bool = false
@@ -25,7 +31,9 @@ final class AppState: ObservableObject {
     private let awakeController = AwakeController()
     private var timer: Timer?
     private var awakeTickTimer: Timer?
+    private var processTimer: Timer?
     private var isPopoverOpen = false
+    private let maxHistoryCount = 40
 
     var onStatusBarUpdate: (() -> Void)?
 
@@ -45,9 +53,13 @@ final class AppState: ObservableObject {
     func setPopoverOpen(_ open: Bool) {
         isPopoverOpen = open
         isInApplicationsFolder = Bundle.main.bundlePath.hasPrefix("/Applications/")
+        launchAtLogin = Self.readLaunchAtLogin()
+        if launchAtLogin { launchAtLoginError = nil }
         updateAwakeCountdownTimer()
+        updateProcessTimer()
         if open {
             refreshMetrics()
+            refreshProcesses()
             refreshPorts()
             refreshHosts()
         }
@@ -132,6 +144,14 @@ final class AppState: ObservableObject {
 
     func refreshMetrics() {
         snapshot = sampler.sample()
+        cpuHistory.append(snapshot.cpuPercent)
+        if cpuHistory.count > maxHistoryCount {
+            cpuHistory.removeFirst(cpuHistory.count - maxHistoryCount)
+        }
+        ramHistory.append(snapshot.memoryPercent)
+        if ramHistory.count > maxHistoryCount {
+            ramHistory.removeFirst(ramHistory.count - maxHistoryCount)
+        }
         if awakeController.checkExpiration() {
             syncAwakeState()
         } else if isAwake {
@@ -147,6 +167,75 @@ final class AppState: ObservableObject {
             }
         }
         onStatusBarUpdate?()
+    }
+
+    func refreshProcesses() {
+        guard !isScanningProcesses else { return }
+        isScanningProcesses = true
+        let sort = processSort
+        DispatchQueue.global(qos: .userInitiated).async {
+            let list = ProcessMonitor.scanTopProcesses(sortBy: sort, limit: 25)
+            DispatchQueue.main.async { [weak self] in
+                self?.topProcesses = list
+                self?.isScanningProcesses = false
+            }
+        }
+    }
+
+    func setProcessSort(_ mode: ProcessSortMode) {
+        guard processSort != mode else { return }
+        processSort = mode
+        refreshProcesses()
+    }
+
+    func killProcess(_ proc: RunningProcess, force: Bool = false) {
+        let lang = settings.language
+        let ok = ProcessMonitor.killProcess(pid: proc.pid, force: force)
+        if !ok {
+            let msg = L10n.t(
+                "PID \(proc.pid) sonlandırılamadı (sistem/yetki korumalı).",
+                "Failed to stop PID \(proc.pid) (protected or already exited).",
+                lang: lang
+            )
+            showProcessFeedback(msg)
+            FloatingHUDController.shared.showToast(icon: "exclamationmark.triangle.fill", title: msg, tint: .red)
+            return
+        }
+        let sig = force ? "SIGKILL" : "SIGTERM"
+        let msg = L10n.t(
+            "\(proc.name) (PID \(proc.pid)) için \(sig) gönderildi",
+            "Sent \(sig) to \(proc.name) (PID \(proc.pid))",
+            lang: lang
+        )
+        showProcessFeedback(msg)
+        NSSound(named: "Tink")?.play()
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { [weak self] in
+            self?.refreshProcesses()
+            self?.refreshMetrics()
+        }
+    }
+
+    private func showProcessFeedback(_ message: String) {
+        processFeedback = message
+        DispatchQueue.main.asyncAfter(deadline: .now() + 2.8) { [weak self] in
+            if self?.processFeedback == message {
+                self?.processFeedback = nil
+            }
+        }
+    }
+
+    private func updateProcessTimer() {
+        processTimer?.invalidate()
+        processTimer = nil
+        guard isPopoverOpen else { return }
+        let t = Timer(timeInterval: 2.5, repeats: true) { [weak self] _ in
+            Task { @MainActor in
+                self?.refreshProcesses()
+            }
+        }
+        t.tolerance = 0.5
+        RunLoop.main.add(t, forMode: .common)
+        processTimer = t
     }
 
     func refreshPorts() {
@@ -253,15 +342,25 @@ final class AppState: ObservableObject {
             do {
                 if enabled {
                     try SMAppService.mainApp.register()
+                    if SMAppService.mainApp.status == .requiresApproval {
+                        launchAtLoginError = L10n.t(
+                            "Sistem Ayarları → Genel → Giriş Öğeleri'nden PulseBar'a izin verin.",
+                            "Allow PulseBar in System Settings → General → Login Items.",
+                            lang: settings.language
+                        )
+                    }
                 } else {
                     try SMAppService.mainApp.unregister()
                 }
             } catch {
-                launchAtLoginError = L10n.t(
-                    "Girişte başlatma için uygulamayı /Applications içine taşıyın.",
-                    "Move the app to /Applications to enable Launch at Login.",
-                    lang: settings.language
-                )
+                let inApps = Bundle.main.bundlePath.hasPrefix("/Applications/")
+                launchAtLoginError = inApps
+                    ? error.localizedDescription
+                    : L10n.t(
+                        "Girişte başlatma için uygulamayı /Applications içine taşıyın.",
+                        "Move the app to /Applications to enable Launch at Login.",
+                        lang: settings.language
+                    )
             }
         }
         launchAtLogin = Self.readLaunchAtLogin()

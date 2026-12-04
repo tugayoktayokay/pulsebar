@@ -4,6 +4,7 @@ import PulseBarCore
 
 enum PulseTab: Hashable {
     case overview
+    case processes
     case ports
     case hosts
     case settings
@@ -13,6 +14,7 @@ struct PopoverView: View {
     @ObservedObject var state: AppState
     @State private var tab: PulseTab = .overview
     @State private var showAbout = false
+    @State private var processFilter = ""
     @State private var portFilter = ""
     @State private var newHostName = ""
     @State private var newHostAddr = ""
@@ -35,6 +37,7 @@ struct PopoverView: View {
                 } else {
                     switch tab {
                     case .overview: overviewTab
+                    case .processes: processesTab
                     case .ports: portsTab
                     case .hosts: hostsTab
                     case .settings: settingsTab
@@ -43,7 +46,7 @@ struct PopoverView: View {
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
-        .frame(width: 360, height: 470)
+        .frame(width: 384, height: 520)
         .background(.thickMaterial)
         .scrollIndicators(.hidden)
     }
@@ -110,7 +113,8 @@ struct PopoverView: View {
     private var tabBar: some View {
         HStack(spacing: 4) {
             tabButton(.overview, icon: "gauge.medium", title: L10n.t("Sistem", "System", lang: lang))
-            tabButton(.ports, icon: "network", title: L10n.t("Portlar", "Ports", lang: lang), badge: state.listeningPorts.count)
+            tabButton(.processes, icon: "list.bullet.rectangle", title: L10n.t("Süreç", "Procs", lang: lang))
+            tabButton(.ports, icon: "network", title: L10n.t("Port", "Ports", lang: lang), badge: state.listeningPorts.count)
             tabButton(.hosts, icon: "server.rack", title: L10n.t("Ağ", "Hosts", lang: lang))
             tabButton(.settings, icon: "slider.horizontal.3", title: L10n.t("Ayar", "Prefs", lang: lang))
         }
@@ -123,16 +127,20 @@ struct PopoverView: View {
         return Button {
             showAbout = false
             tab = target
+            if target == .processes { state.refreshProcesses() }
             if target == .ports { state.refreshPorts() }
             if target == .hosts { state.refreshHosts() }
         } label: {
-            HStack(spacing: 4) {
-                Image(systemName: icon).font(.system(size: 11))
-                Text(title).font(.system(size: 11, weight: active ? .semibold : .medium))
+            HStack(spacing: 3) {
+                Image(systemName: icon).font(.system(size: 10.5))
+                Text(title)
+                    .font(.system(size: 10.5, weight: active ? .semibold : .medium))
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.85)
                 if let b = badge, b > 0 {
                     Text("\(b)")
-                        .font(.system(size: 9, weight: .bold))
-                        .padding(.horizontal, 4.5)
+                        .font(.system(size: 8.5, weight: .bold))
+                        .padding(.horizontal, 4)
                         .padding(.vertical, 1)
                         .background(active ? Color.white.opacity(0.24) : Color.primary.opacity(0.10))
                         .foregroundStyle(active ? Color.white : Color.primary.opacity(0.85))
@@ -154,32 +162,44 @@ struct PopoverView: View {
             VStack(spacing: 10) {
                 // 2x2 Bento Metrics
                 LazyVGrid(columns: [GridItem(.flexible(), spacing: 10), GridItem(.flexible(), spacing: 10)], spacing: 10) {
-                    metricCard(
-                        icon: "cpu",
-                        title: "CPU",
-                        value: String(format: "%.0f%%", state.snapshot.cpuPercent),
-                        subtitle: L10n.thermalLabel(state.snapshot.thermal, lang: lang),
-                        progress: state.snapshot.cpuPercent / 100.0,
-                        tint: state.snapshot.cpuPercent > 80 ? .orange : .blue
-                    )
+                    Button {
+                        state.setProcessSort(.cpu)
+                        tab = .processes
+                    } label: {
+                        metricCard(
+                            icon: "cpu",
+                            title: "CPU",
+                            value: String(format: "%.0f%%", state.snapshot.cpuPercent),
+                            subtitle: String(format: "U %.0f%% · S %.0f%%", state.snapshot.cpuUserPercent, state.snapshot.cpuSystemPercent),
+                            progress: state.snapshot.cpuPercent / 100.0,
+                            tint: state.snapshot.cpuPercent > 80 ? .orange : .blue,
+                            history: state.cpuHistory
+                        )
+                    }
+                    .buttonStyle(.plain)
 
-                    metricCard(
-                        icon: "memorychip",
-                        title: "RAM",
-                        value: SystemSnapshot.formatGB(state.snapshot.memoryUsedGB),
-                        subtitle: "/ \(SystemSnapshot.formatGB(state.snapshot.memoryTotalGB)) (\(Int(state.snapshot.memoryPercent))%)",
-                        progress: state.snapshot.memoryPercent / 100.0,
-                        tint: state.snapshot.memoryPercent > 85 ? .red : .purple
-                    )
+                    Button {
+                        state.setProcessSort(.memory)
+                        tab = .processes
+                    } label: {
+                        metricCard(
+                            icon: "memorychip",
+                            title: "RAM",
+                            value: String(format: "%.0f%%", state.snapshot.memoryPercent),
+                            subtitle: "\(SystemSnapshot.formatGB(state.snapshot.memoryUsedGB)) / \(SystemSnapshot.formatGB(state.snapshot.memoryTotalGB))",
+                            progress: state.snapshot.memoryPercent / 100.0,
+                            tint: state.snapshot.memoryPercent > 85 ? .red : .purple,
+                            history: state.ramHistory
+                        )
+                    }
+                    .buttonStyle(.plain)
 
                     if let bat = state.snapshot.battery {
                         metricCard(
                             icon: bat.isCharging ? "battery.100.bolt" : "battery.75",
                             title: L10n.t("Pil", "Battery", lang: lang),
                             value: "\(bat.percentage)%",
-                            subtitle: bat.isCharging
-                                ? L10n.t("Şarj oluyor", "Charging", lang: lang)
-                                : (bat.isPluggedIn ? L10n.t("Güçte", "Plugged in", lang: lang) : L10n.t("Pilde", "On battery", lang: lang)),
+                            subtitle: batterySubtitle(bat),
                             progress: Double(bat.percentage) / 100.0,
                             tint: bat.percentage < 20 ? .red : .green
                         )
@@ -206,6 +226,12 @@ struct PopoverView: View {
                         tint: diskUsedPct > 0.9 ? .red : .teal
                     )
                 }
+
+                // RAM Breakdown + Memory Pressure + Swap
+                memoryBreakdownCard
+
+                // Live Network Throughput + Load Avg + Uptime
+                networkAndSystemCard
 
                 // Keep Awake Card (Amphetamine replacement)
                 VStack(alignment: .leading, spacing: 8) {
@@ -351,8 +377,179 @@ struct PopoverView: View {
         }
     }
 
-    private func metricCard(icon: String, title: String, value: String, subtitle: String, progress: Double, tint: Color) -> some View {
-        VStack(alignment: .leading, spacing: 6) {
+    private func batterySubtitle(_ bat: BatterySnapshot) -> String {
+        var parts: [String] = []
+        if let health = bat.healthPercent {
+            parts.append("\(L10n.t("Sağlık", "Health", lang: lang)) \(health)%")
+        }
+        if let watts = bat.watts {
+            parts.append(String(format: "%.0fW", watts))
+        }
+        if let mins = bat.timeRemainingMinutes, !bat.isPluggedIn {
+            parts.append("\(mins / 60)s\(mins % 60)d")
+        } else if let cycles = bat.cycleCount, parts.count < 2 {
+            parts.append("\(cycles)c")
+        }
+        if parts.isEmpty {
+            return bat.isCharging
+                ? L10n.t("Şarj oluyor", "Charging", lang: lang)
+                : (bat.isPluggedIn ? L10n.t("Güçte", "Plugged in", lang: lang) : L10n.t("Pilde", "On battery", lang: lang))
+        }
+        return parts.joined(separator: " · ")
+    }
+
+    private var memoryBreakdownCard: some View {
+        let mb = state.snapshot.memoryBreakdown
+        let total = max(0.1, state.snapshot.memoryTotalGB)
+        let pressureColor: Color = {
+            switch mb.pressure {
+            case .normal: return .green
+            case .warn: return .orange
+            case .critical: return .red
+            }
+        }()
+        let pressureText: String = {
+            switch mb.pressure {
+            case .normal: return L10n.t("Normal", "Normal", lang: lang)
+            case .warn: return L10n.t("Uyarı", "Warn", lang: lang)
+            case .critical: return L10n.t("Kritik", "Critical", lang: lang)
+            }
+        }()
+
+        return VStack(alignment: .leading, spacing: 7) {
+            HStack(spacing: 6) {
+                Image(systemName: "square.stack.3d.up.fill")
+                    .font(.system(size: 11))
+                    .foregroundColor(.purple)
+                Text(L10n.t("RAM Kırılımı", "Memory Breakdown", lang: lang))
+                    .font(.system(size: 11.5, weight: .semibold))
+
+                HStack(spacing: 3) {
+                    Circle().fill(pressureColor).frame(width: 5.5, height: 5.5)
+                    Text(pressureText)
+                        .font(.system(size: 9.5, weight: .medium))
+                        .foregroundColor(.secondary)
+                }
+                .padding(.horizontal, 6)
+                .padding(.vertical, 2)
+                .background(Color.primary.opacity(0.06))
+                .clipShape(Capsule())
+
+                Spacer()
+
+                Button {
+                    state.setProcessSort(.memory)
+                    tab = .processes
+                } label: {
+                    Text(L10n.t("Süreçler →", "Processes →", lang: lang))
+                        .font(.system(size: 10, weight: .medium))
+                        .foregroundColor(.accentColor)
+                }
+                .buttonStyle(.plain)
+            }
+
+            GeometryReader { geo in
+                let w = geo.size.width
+                let appW = max(0, w * min(1, mb.appGB / total))
+                let wiredW = max(0, w * min(1, mb.wiredGB / total))
+                let compW = max(0, w * min(1, mb.compressedGB / total))
+                let cacheW = max(0, w * min(1, mb.cachedGB / total))
+                ZStack(alignment: .leading) {
+                    Capsule().fill(Color.primary.opacity(0.08))
+                    HStack(spacing: 1) {
+                        if appW > 1 { Rectangle().fill(Color.purple).frame(width: appW) }
+                        if wiredW > 1 { Rectangle().fill(Color.orange).frame(width: wiredW) }
+                        if compW > 1 { Rectangle().fill(Color.blue).frame(width: compW) }
+                        if cacheW > 1 { Rectangle().fill(Color.teal.opacity(0.55)).frame(width: cacheW) }
+                    }
+                    .clipShape(Capsule())
+                }
+            }
+            .frame(height: 6)
+
+            HStack(spacing: 8) {
+                memLegendDot(color: .purple, label: L10n.t("Uyg", "App", lang: lang), value: SystemSnapshot.formatGB(mb.appGB))
+                memLegendDot(color: .orange, label: "Wired", value: SystemSnapshot.formatGB(mb.wiredGB))
+                memLegendDot(color: .blue, label: L10n.t("Sıkış", "Comp", lang: lang), value: SystemSnapshot.formatGB(mb.compressedGB))
+                Spacer()
+                if mb.swapUsedGB > 0.02 {
+                    Text("Swap \(SystemSnapshot.formatGB(mb.swapUsedGB))")
+                        .font(.system(size: 9.5, weight: .semibold, design: .monospaced))
+                        .foregroundColor(mb.swapUsedGB >= 2.0 ? .orange : .secondary)
+                } else {
+                    Text("Cache \(SystemSnapshot.formatGB(mb.cachedGB))")
+                        .font(.system(size: 9.5, design: .monospaced))
+                        .foregroundColor(.secondary)
+                }
+            }
+        }
+        .padding(10)
+        .background(Color.primary.opacity(0.045))
+        .clipShape(RoundedRectangle(cornerRadius: 10))
+    }
+
+    private func memLegendDot(color: Color, label: String, value: String) -> some View {
+        HStack(spacing: 3) {
+            Circle().fill(color).frame(width: 6, height: 6)
+            Text(label)
+                .font(.system(size: 9.5))
+                .foregroundColor(.secondary)
+            Text(value)
+                .font(.system(size: 9.5, weight: .semibold, design: .monospaced))
+        }
+    }
+
+    private var networkAndSystemCard: some View {
+        HStack(spacing: 10) {
+            HStack(spacing: 4) {
+                Image(systemName: "arrow.down")
+                    .font(.system(size: 9.5, weight: .bold))
+                    .foregroundColor(.green)
+                Text(NetworkThroughput.formatSpeed(state.snapshot.network.downloadBytesPerSec))
+                    .font(.system(size: 10.5, weight: .semibold, design: .monospaced))
+            }
+            HStack(spacing: 4) {
+                Image(systemName: "arrow.up")
+                    .font(.system(size: 9.5, weight: .bold))
+                    .foregroundColor(.blue)
+                Text(NetworkThroughput.formatSpeed(state.snapshot.network.uploadBytesPerSec))
+                    .font(.system(size: 10.5, weight: .semibold, design: .monospaced))
+            }
+
+            Spacer()
+
+            Text(String(format: "Load %.1f", state.snapshot.load1))
+                .font(.system(size: 10, design: .monospaced))
+                .foregroundColor(.secondary)
+
+            Text("·")
+                .foregroundColor(.secondary)
+
+            HStack(spacing: 3) {
+                Image(systemName: "clock")
+                    .font(.system(size: 9.5))
+                    .foregroundColor(.secondary)
+                Text(SystemSnapshot.formatUptime(state.snapshot.uptimeSeconds, isTurkish: isTR))
+                    .font(.system(size: 10, design: .monospaced))
+                    .foregroundColor(.secondary)
+            }
+        }
+        .padding(.horizontal, 11)
+        .padding(.vertical, 7)
+        .background(Color.primary.opacity(0.045))
+        .clipShape(RoundedRectangle(cornerRadius: 9))
+    }
+
+    private func metricCard(
+        icon: String,
+        title: String,
+        value: String,
+        subtitle: String,
+        progress: Double,
+        tint: Color,
+        history: [Double] = []
+    ) -> some View {
+        VStack(alignment: .leading, spacing: 5) {
             HStack {
                 Image(systemName: icon)
                     .font(.system(size: 11, weight: .semibold))
@@ -361,15 +558,20 @@ struct PopoverView: View {
                     .font(.system(size: 11, weight: .medium))
                     .foregroundColor(.secondary)
                 Spacer()
+                if history.count >= 2 {
+                    SparklineView(values: history, tint: tint)
+                        .frame(width: 44, height: 14)
+                }
             }
             HStack(alignment: .firstTextBaseline, spacing: 4) {
                 Text(value)
                     .font(.system(size: 18, weight: .bold, design: .rounded))
                     .monospacedDigit()
                 Text(subtitle)
-                    .font(.system(size: 10))
+                    .font(.system(size: 9.5))
                     .foregroundColor(.secondary)
                     .lineLimit(1)
+                    .minimumScaleFactor(0.8)
             }
             GeometryReader { geo in
                 ZStack(alignment: .leading) {
@@ -384,6 +586,172 @@ struct PopoverView: View {
         .padding(10)
         .background(Color.primary.opacity(0.045))
         .clipShape(RoundedRectangle(cornerRadius: 10))
+    }
+
+    // MARK: - Processes Tab
+    private var processesTab: some View {
+        let filtered = state.topProcesses.filter { item in
+            if processFilter.isEmpty { return true }
+            let q = processFilter.lowercased()
+            return item.name.lowercased().contains(q)
+                || String(item.pid).contains(q)
+                || item.user.lowercased().contains(q)
+        }
+
+        return VStack(spacing: 8) {
+            HStack(spacing: 6) {
+                HStack(spacing: 2) {
+                    sortPill(.memory, title: "RAM")
+                    sortPill(.cpu, title: "CPU")
+                }
+                .padding(2)
+                .background(Color.primary.opacity(0.06))
+                .clipShape(RoundedRectangle(cornerRadius: 7))
+
+                TextField(L10n.t("Süreç veya PID ara...", "Filter process or PID...", lang: lang), text: $processFilter)
+                    .textFieldStyle(.roundedBorder)
+                    .controlSize(.small)
+
+                Button {
+                    state.refreshProcesses()
+                } label: {
+                    Image(systemName: "arrow.clockwise")
+                        .font(.system(size: 11.5))
+                }
+                .buttonStyle(.bordered)
+                .controlSize(.small)
+                .help(L10n.t("Yenile", "Refresh", lang: lang))
+            }
+            .padding(.horizontal, 12)
+            .padding(.top, 10)
+
+            if let fb = state.processFeedback {
+                HStack(spacing: 6) {
+                    Image(systemName: "info.circle.fill")
+                        .font(.system(size: 11))
+                        .foregroundColor(.accentColor)
+                    Text(fb)
+                        .font(.system(size: 10.5))
+                        .lineLimit(2)
+                    Spacer()
+                }
+                .padding(.horizontal, 10)
+                .padding(.vertical, 6)
+                .background(Color.accentColor.opacity(0.12))
+                .clipShape(RoundedRectangle(cornerRadius: 7))
+                .padding(.horizontal, 12)
+            }
+
+            if filtered.isEmpty {
+                VStack(spacing: 6) {
+                    Spacer()
+                    Image(systemName: "cpu")
+                        .font(.system(size: 24))
+                        .foregroundColor(.secondary)
+                    Text(state.isScanningProcesses
+                         ? L10n.t("Süreçler taranıyor...", "Scanning processes...", lang: lang)
+                         : L10n.t("Eşleşen süreç bulunamadı", "No matching processes", lang: lang))
+                        .font(.system(size: 12))
+                        .foregroundColor(.secondary)
+                    Spacer()
+                }
+            } else {
+                ScrollView {
+                    LazyVStack(spacing: 5) {
+                        ForEach(filtered) { proc in
+                            processRow(proc)
+                        }
+                    }
+                    .padding(.horizontal, 12)
+                    .padding(.bottom, 10)
+                }
+            }
+        }
+    }
+
+    private func sortPill(_ mode: ProcessSortMode, title: String) -> some View {
+        let active = state.processSort == mode
+        return Button {
+            state.setProcessSort(mode)
+        } label: {
+            Text(title)
+                .font(.system(size: 10.5, weight: active ? .semibold : .medium))
+                .padding(.horizontal, 8)
+                .padding(.vertical, 3.5)
+                .background(active ? Color.accentColor : Color.clear)
+                .foregroundColor(active ? .white : .primary.opacity(0.8))
+                .clipShape(RoundedRectangle(cornerRadius: 5.5))
+        }
+        .buttonStyle(.plain)
+    }
+
+    private func processRow(_ proc: RunningProcess) -> some View {
+        let appIcon = NSRunningApplication(processIdentifier: proc.pid)?.icon
+        let isSelf = proc.pid == ProcessInfo.processInfo.processIdentifier
+
+        return HStack(spacing: 8) {
+            if let icon = appIcon {
+                Image(nsImage: icon)
+                    .resizable()
+                    .frame(width: 18, height: 18)
+                    .clipShape(RoundedRectangle(cornerRadius: 4))
+            } else {
+                Image(systemName: "terminal.fill")
+                    .font(.system(size: 11))
+                    .foregroundColor(.secondary)
+                    .frame(width: 18, height: 18)
+                    .background(Color.primary.opacity(0.06))
+                    .clipShape(RoundedRectangle(cornerRadius: 4))
+            }
+
+            VStack(alignment: .leading, spacing: 1) {
+                Text(proc.name)
+                    .font(.system(size: 11.5, weight: .medium))
+                    .lineLimit(1)
+                Text("PID \(proc.pid) · \(proc.user)")
+                    .font(.system(size: 9.5, design: .monospaced))
+                    .foregroundColor(.secondary)
+                    .lineLimit(1)
+            }
+
+            Spacer()
+
+            VStack(alignment: .trailing, spacing: 1) {
+                Text(proc.formattedMemory)
+                    .font(.system(size: 11, weight: state.processSort == .memory ? .bold : .medium, design: .monospaced))
+                    .foregroundColor(state.processSort == .memory ? .purple : .primary)
+                Text(proc.formattedCPU)
+                    .font(.system(size: 9.5, weight: state.processSort == .cpu ? .bold : .regular, design: .monospaced))
+                    .foregroundColor(proc.cpuPercent >= 50 ? .red : (state.processSort == .cpu ? .blue : .secondary))
+            }
+            .frame(minWidth: 56, alignment: .trailing)
+
+            if !isSelf {
+                Button {
+                    state.killProcess(proc, force: false)
+                } label: {
+                    Image(systemName: "stop.circle")
+                        .font(.system(size: 12))
+                        .foregroundColor(.orange)
+                }
+                .buttonStyle(.plain)
+                .help(L10n.t("Kapat (SIGTERM)", "Stop (SIGTERM)", lang: lang))
+
+                Button {
+                    state.killProcess(proc, force: true)
+                } label: {
+                    Image(systemName: "xmark.octagon.fill")
+                        .font(.system(size: 12))
+                        .foregroundColor(.red.opacity(0.85))
+                }
+                .buttonStyle(.plain)
+                .help(L10n.t("Zorla kapat (SIGKILL)", "Force kill (SIGKILL)", lang: lang))
+            }
+        }
+        .padding(.horizontal, 9)
+        .padding(.vertical, 6)
+        .background(Color.primary.opacity(0.04))
+        .clipShape(RoundedRectangle(cornerRadius: 8))
     }
 
     // MARK: - Ports Tab
@@ -766,5 +1134,52 @@ struct PopoverView: View {
             Spacer()
         }
         .padding()
+    }
+}
+
+private struct SparklineView: View {
+    let values: [Double]
+    let tint: Color
+
+    var body: some View {
+        GeometryReader { geo in
+            let w = geo.size.width
+            let h = geo.size.height
+            let pts = normalizedPoints(width: w, height: h)
+            if pts.count >= 2 {
+                ZStack {
+                    Path { p in
+                        p.move(to: CGPoint(x: pts[0].x, y: h))
+                        for pt in pts { p.addLine(to: pt) }
+                        p.addLine(to: CGPoint(x: pts[pts.count - 1].x, y: h))
+                        p.closeSubpath()
+                    }
+                    .fill(
+                        LinearGradient(
+                            colors: [tint.opacity(0.28), tint.opacity(0.02)],
+                            startPoint: .top,
+                            endPoint: .bottom
+                        )
+                    )
+
+                    Path { p in
+                        p.move(to: pts[0])
+                        for pt in pts.dropFirst() { p.addLine(to: pt) }
+                    }
+                    .stroke(tint, style: StrokeStyle(lineWidth: 1.4, lineCap: .round, lineJoin: .round))
+                }
+            }
+        }
+    }
+
+    private func normalizedPoints(width: CGFloat, height: CGFloat) -> [CGPoint] {
+        guard values.count >= 2 else { return [] }
+        let maxVal = max(100.0, values.max() ?? 100.0)
+        let step = width / CGFloat(values.count - 1)
+        return values.enumerated().map { idx, val in
+            let clamped = min(max(val, 0), maxVal)
+            let y = height - (CGFloat(clamped / maxVal) * (height - 2)) - 1
+            return CGPoint(x: CGFloat(idx) * step, y: y)
+        }
     }
 }
