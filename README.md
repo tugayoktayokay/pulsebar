@@ -20,7 +20,11 @@ Replaces bloated system monitors + keep-awake utilities + manual `lsof | kill` p
 
 Download the latest `.dmg` from **[GitHub Releases](https://github.com/tugayoktayokay/pulsebar/releases)**, drag **PulseBar.app** to **Applications**, and launch.
 
-> Since this open-source build is ad-hoc signed, if macOS Gatekeeper warns on first open, right-click → **Open** (or run `xattr -cr /Applications/PulseBar.app`).
+> **First launch (macOS Gatekeeper):** Since this free open-source build is ad-hoc signed (not Apple notarized), macOS will warn on first open. Run once in Terminal:
+> ```bash
+> xattr -dr com.apple.quarantine /Applications/PulseBar.app
+> ```
+> Or open **System Settings → Privacy & Security → Open Anyway**.
 
 ## Build from Source
 
