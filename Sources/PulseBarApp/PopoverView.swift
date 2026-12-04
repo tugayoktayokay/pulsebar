@@ -43,7 +43,6 @@ struct PopoverView: View {
             .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
         .frame(width: 360, height: 470)
-        .background(Color(NSColor.windowBackgroundColor))
     }
 
     // MARK: - Header
