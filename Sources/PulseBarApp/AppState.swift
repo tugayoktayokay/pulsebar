@@ -35,6 +35,10 @@ final class AppState: ObservableObject {
         self.snapshot = sampler.sample()
         self.launchAtLogin = Self.readLaunchAtLogin()
         self.isInApplicationsFolder = Bundle.main.bundlePath.hasPrefix("/Applications/")
+        if loaded.awakeAutoStart {
+            _ = awakeController.start(duration: .indefinite, allowDisplaySleep: loaded.awakeAllowDisplaySleep)
+            syncAwakeState()
+        }
         startTimer()
     }
 
@@ -64,18 +68,41 @@ final class AppState: ObservableObject {
             if isAwake && awakeDuration == dur {
                 awakeController.stop()
             } else {
-                _ = awakeController.start(duration: dur)
+                _ = awakeController.start(duration: dur, allowDisplaySleep: settings.awakeAllowDisplaySleep)
             }
         } else {
             if isAwake {
                 awakeController.stop()
             } else {
-                _ = awakeController.start(duration: awakeDuration)
+                _ = awakeController.start(duration: awakeDuration, allowDisplaySleep: settings.awakeAllowDisplaySleep)
             }
         }
         syncAwakeState()
         updateAwakeCountdownTimer()
         onStatusBarUpdate?()
+    }
+
+    func setAwakeAllowDisplaySleep(_ allow: Bool) {
+        updateSettings { $0.awakeAllowDisplaySleep = allow }
+        if isAwake {
+            _ = awakeController.start(duration: awakeDuration, allowDisplaySleep: allow)
+            syncAwakeState()
+            updateAwakeCountdownTimer()
+            onStatusBarUpdate?()
+        }
+    }
+
+    func sleepDisplayNow() {
+        if isAwake && !settings.awakeAllowDisplaySleep {
+            setAwakeAllowDisplaySleep(true)
+        } else if !isAwake {
+            updateSettings { $0.awakeAllowDisplaySleep = true }
+            _ = awakeController.start(duration: awakeDuration, allowDisplaySleep: true)
+            syncAwakeState()
+            updateAwakeCountdownTimer()
+            onStatusBarUpdate?()
+        }
+        AwakeController.sleepDisplayNow()
     }
 
     func toggleAwakeWithHUD() {
@@ -84,17 +111,20 @@ final class AppState: ObservableObject {
         NSSound(named: "Pop")?.play()
         if isAwake {
             let durLabel = awakeDuration.shortLabel(isTurkish: L10n.isTurkish(lang))
+            let modeLabel = settings.awakeAllowDisplaySleep
+                ? L10n.t("Ekran kapanabilir", "Display may sleep", lang: lang)
+                : L10n.t("Ekran da açık", "Display stays on", lang: lang)
             FloatingHUDController.shared.showToast(
-                icon: "bolt.fill",
+                icon: settings.awakeAllowDisplaySleep ? "moon.stars.fill" : "bolt.fill",
                 title: L10n.t("Uyanık Tut Aktif", "Keep Awake Active", lang: lang),
-                subtitle: L10n.t("Süre: \(durLabel) (⌥⇧A ile kapat)", "Duration: \(durLabel) (⌥⇧A to disable)", lang: lang),
+                subtitle: "\(modeLabel) · \(durLabel) (⌥⇧A)",
                 tint: .orange
             )
         } else {
             FloatingHUDController.shared.showToast(
                 icon: "moon.zzz.fill",
                 title: L10n.t("Uyanık Tut Kapatıldı", "Keep Awake Disabled", lang: lang),
-                subtitle: L10n.t("Normal uyku düzenine dönüldü", "Normal display sleep restored", lang: lang),
+                subtitle: L10n.t("Normal uyku düzenine dönüldü", "Normal sleep restored", lang: lang),
                 tint: .secondary
             )
         }
@@ -105,7 +135,16 @@ final class AppState: ObservableObject {
         if awakeController.checkExpiration() {
             syncAwakeState()
         } else if isAwake {
-            awakeRemaining = awakeController.remainingFormatted()
+            if settings.awakeStopOnLowBattery,
+               let bat = snapshot.battery,
+               !bat.isPluggedIn,
+               bat.percentage <= settings.awakeLowBatteryPercent {
+                awakeController.stop()
+                syncAwakeState()
+                updateAwakeCountdownTimer()
+            } else {
+                awakeRemaining = awakeController.remainingFormatted()
+            }
         }
         onStatusBarUpdate?()
     }

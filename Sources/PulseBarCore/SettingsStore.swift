@@ -18,19 +18,44 @@ public struct PulseBarSettings: Codable, Equatable, Sendable {
     public var showCPUInMenuBar: Bool
     public var showRAMInMenuBar: Bool
     public var hosts: [MonitoredHost]
+    public var awakeAllowDisplaySleep: Bool
+    public var awakeAutoStart: Bool
+    public var awakeStopOnLowBattery: Bool
+    public var awakeLowBatteryPercent: Int
 
     public init(
         language: AppLanguage = .system,
         refreshInterval: RefreshInterval = .balanced,
         showCPUInMenuBar: Bool = true,
         showRAMInMenuBar: Bool = true,
-        hosts: [MonitoredHost] = []
+        hosts: [MonitoredHost] = [],
+        awakeAllowDisplaySleep: Bool = true,
+        awakeAutoStart: Bool = false,
+        awakeStopOnLowBattery: Bool = true,
+        awakeLowBatteryPercent: Int = 20
     ) {
         self.language = language
         self.refreshInterval = refreshInterval
         self.showCPUInMenuBar = showCPUInMenuBar
         self.showRAMInMenuBar = showRAMInMenuBar
         self.hosts = hosts
+        self.awakeAllowDisplaySleep = awakeAllowDisplaySleep
+        self.awakeAutoStart = awakeAutoStart
+        self.awakeStopOnLowBattery = awakeStopOnLowBattery
+        self.awakeLowBatteryPercent = awakeLowBatteryPercent
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        self.language = try c.decodeIfPresent(AppLanguage.self, forKey: .language) ?? .system
+        self.refreshInterval = try c.decodeIfPresent(RefreshInterval.self, forKey: .refreshInterval) ?? .balanced
+        self.showCPUInMenuBar = try c.decodeIfPresent(Bool.self, forKey: .showCPUInMenuBar) ?? true
+        self.showRAMInMenuBar = try c.decodeIfPresent(Bool.self, forKey: .showRAMInMenuBar) ?? true
+        self.hosts = try c.decodeIfPresent([MonitoredHost].self, forKey: .hosts) ?? []
+        self.awakeAllowDisplaySleep = try c.decodeIfPresent(Bool.self, forKey: .awakeAllowDisplaySleep) ?? true
+        self.awakeAutoStart = try c.decodeIfPresent(Bool.self, forKey: .awakeAutoStart) ?? false
+        self.awakeStopOnLowBattery = try c.decodeIfPresent(Bool.self, forKey: .awakeStopOnLowBattery) ?? true
+        self.awakeLowBatteryPercent = try c.decodeIfPresent(Int.self, forKey: .awakeLowBatteryPercent) ?? 20
     }
 }
 

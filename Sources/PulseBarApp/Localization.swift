@@ -2,7 +2,7 @@ import Foundation
 import PulseBarCore
 
 public enum L10n {
-    public static let appVersion = "1.1.0"
+    public static let appVersion = "1.2.0"
     public static let repoURL = URL(string: "https://github.com/tugayoktayokay/pulsebar")!
 
     public static func isTurkish(_ lang: AppLanguage) -> Bool {

@@ -28,6 +28,7 @@ public final class AwakeController {
     private var assertionID: IOPMAssertionID = 0
     public private(set) var isActive: Bool = false
     public private(set) var activeDuration: AwakeDuration = .indefinite
+    public private(set) var allowDisplaySleep: Bool = true
     public private(set) var expiresAt: Date?
 
     public init() {}
@@ -37,13 +38,15 @@ public final class AwakeController {
     }
 
     @discardableResult
-    public func start(duration: AwakeDuration, allowDisplaySleep: Bool = false) -> Bool {
+    public func start(duration: AwakeDuration, allowDisplaySleep: Bool = true) -> Bool {
         stop()
         let assertionType: CFString = allowDisplaySleep
             ? (kIOPMAssertionTypePreventUserIdleSystemSleep as CFString)
             : (kIOPMAssertionTypePreventUserIdleDisplaySleep as CFString)
 
-        let reason = "PulseBar Keep Awake" as CFString
+        let reason = (allowDisplaySleep
+            ? "PulseBar Keep System Awake (Display May Sleep)"
+            : "PulseBar Keep Display & System Awake") as CFString
         var newID: IOPMAssertionID = 0
         let status = IOPMAssertionCreateWithName(
             assertionType,
@@ -58,12 +61,21 @@ public final class AwakeController {
         assertionID = newID
         isActive = true
         activeDuration = duration
+        self.allowDisplaySleep = allowDisplaySleep
         if let sec = duration.seconds {
             expiresAt = Date().addingTimeInterval(sec)
         } else {
             expiresAt = nil
         }
         return true
+    }
+
+    /// Puts the display to sleep immediately while keeping any active system wake-lock intact.
+    public static func sleepDisplayNow() {
+        let proc = Process()
+        proc.executableURL = URL(fileURLWithPath: "/usr/bin/pmset")
+        proc.arguments = ["displaysleepnow"]
+        try? proc.run()
     }
 
     public func stop() {

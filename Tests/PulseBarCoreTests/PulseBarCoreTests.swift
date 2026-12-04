@@ -33,11 +33,16 @@ final class PulseBarCoreTests: XCTestCase {
     func testAwakeControllerStartStopAndExpiration() {
         let ctrl = AwakeController()
         XCTAssertFalse(ctrl.isActive)
-        XCTAssertTrue(ctrl.start(duration: .minutes30))
+        XCTAssertTrue(ctrl.start(duration: .minutes30, allowDisplaySleep: true))
         XCTAssertTrue(ctrl.isActive)
+        XCTAssertTrue(ctrl.allowDisplaySleep)
         XCTAssertNotNil(ctrl.remainingFormatted())
 
-        let future = Date().addingTimeInterval(3600)
+        XCTAssertTrue(ctrl.start(duration: .hours1, allowDisplaySleep: false))
+        XCTAssertTrue(ctrl.isActive)
+        XCTAssertFalse(ctrl.allowDisplaySleep)
+
+        let future = Date().addingTimeInterval(7200)
         XCTAssertTrue(ctrl.checkExpiration(now: future))
         XCTAssertFalse(ctrl.isActive)
     }
@@ -48,6 +53,9 @@ final class PulseBarCoreTests: XCTestCase {
         var settings = PulseBarSettings()
         settings.language = .tr
         settings.refreshInterval = .eco
+        settings.awakeAllowDisplaySleep = false
+        settings.awakeAutoStart = true
+        settings.awakeStopOnLowBattery = false
         settings.hosts = [MonitoredHost(name: "Pi", host: "raspberrypi.local", port: 22)]
         store.save(settings)
 

@@ -207,7 +207,9 @@ struct PopoverView: View {
                 // Keep Awake Card (Amphetamine replacement)
                 VStack(alignment: .leading, spacing: 8) {
                     HStack {
-                        Image(systemName: state.isAwake ? "bolt.circle.fill" : "moon.zzz")
+                        Image(systemName: state.isAwake
+                              ? (state.settings.awakeAllowDisplaySleep ? "moon.stars.fill" : "bolt.circle.fill")
+                              : "moon.zzz")
                             .font(.system(size: 16))
                             .foregroundColor(state.isAwake ? .orange : .secondary)
                         VStack(alignment: .leading, spacing: 1) {
@@ -215,13 +217,30 @@ struct PopoverView: View {
                                 .font(.system(size: 12, weight: .semibold))
                             Text(state.isAwake
                                  ? (state.awakeRemaining == "∞"
-                                    ? L10n.t("Aktif · Süresiz", "Active · Indefinite", lang: lang)
+                                    ? (state.settings.awakeAllowDisplaySleep
+                                       ? L10n.t("Aktif · Ekran kapanabilir · ∞", "Active · Display may sleep · ∞", lang: lang)
+                                       : L10n.t("Aktif · Ekran + Sistem · ∞", "Active · Display + System · ∞", lang: lang))
                                     : L10n.t("Kalan: \(state.awakeRemaining ?? "")", "Remaining: \(state.awakeRemaining ?? "")", lang: lang))
-                                 : L10n.t("Ekran ve sistem uykusunu engelle", "Prevent display & system sleep", lang: lang))
+                                 : (state.settings.awakeAllowDisplaySleep
+                                    ? L10n.t("Ekran kapanabilir, Mac uyanık kalır", "Display sleeps, Mac stays awake", lang: lang)
+                                    : L10n.t("Hem ekran hem Mac uyanık kalır", "Keep both display & Mac awake", lang: lang)))
                                 .font(.system(size: 10))
                                 .foregroundColor(.secondary)
                         }
                         Spacer()
+                        Button {
+                            state.sleepDisplayNow()
+                        } label: {
+                            Image(systemName: "display.trianglebadge.exclamationmark")
+                                .font(.system(size: 12))
+                                .foregroundColor(.secondary)
+                                .padding(4)
+                                .background(Color.primary.opacity(0.06))
+                                .clipShape(RoundedRectangle(cornerRadius: 6))
+                        }
+                        .buttonStyle(.plain)
+                        .help(L10n.t("Ekranı şimdi kapat (Mac uyanık kalsın)", "Sleep display now (keep Mac awake)", lang: lang))
+
                         Toggle("", isOn: Binding(
                             get: { state.isAwake },
                             set: { _ in state.toggleAwake() }
@@ -229,6 +248,43 @@ struct PopoverView: View {
                         .labelsHidden()
                         .toggleStyle(.switch)
                         .controlSize(.small)
+                    }
+
+                    // Awake Mode selector: System Only (Display Sleeps) vs Display + System
+                    HStack(spacing: 6) {
+                        Button {
+                            state.setAwakeAllowDisplaySleep(true)
+                        } label: {
+                            HStack(spacing: 4) {
+                                Image(systemName: "moon.stars")
+                                    .font(.system(size: 10))
+                                Text(L10n.t("Ekran Kapanabilir", "Display May Sleep", lang: lang))
+                                    .font(.system(size: 10.5, weight: state.settings.awakeAllowDisplaySleep ? .semibold : .regular))
+                            }
+                            .frame(maxWidth: .infinity)
+                            .padding(.vertical, 4)
+                            .background(state.settings.awakeAllowDisplaySleep ? Color.orange.opacity(0.2) : Color.primary.opacity(0.05))
+                            .foregroundColor(state.settings.awakeAllowDisplaySleep ? .orange : .secondary)
+                            .clipShape(RoundedRectangle(cornerRadius: 6))
+                        }
+                        .buttonStyle(.plain)
+
+                        Button {
+                            state.setAwakeAllowDisplaySleep(false)
+                        } label: {
+                            HStack(spacing: 4) {
+                                Image(systemName: "sun.max")
+                                    .font(.system(size: 10))
+                                Text(L10n.t("Ekran + Cihaz", "Display + Mac", lang: lang))
+                                    .font(.system(size: 10.5, weight: !state.settings.awakeAllowDisplaySleep ? .semibold : .regular))
+                            }
+                            .frame(maxWidth: .infinity)
+                            .padding(.vertical, 4)
+                            .background(!state.settings.awakeAllowDisplaySleep ? Color.orange.opacity(0.2) : Color.primary.opacity(0.05))
+                            .foregroundColor(!state.settings.awakeAllowDisplaySleep ? .orange : .secondary)
+                            .clipShape(RoundedRectangle(cornerRadius: 6))
+                        }
+                        .buttonStyle(.plain)
                     }
 
                     HStack(spacing: 6) {
@@ -590,6 +646,25 @@ struct PopoverView: View {
                     set: { v in state.updateSettings { $0.showRAMInMenuBar = v } }
                 ))
                 .font(.system(size: 12))
+
+                Divider().opacity(0.4)
+
+                VStack(alignment: .leading, spacing: 8) {
+                    Text(L10n.t("Uyanık Tut (Amphetamine Modu)", "Keep Awake (Sleep Guard)", lang: lang))
+                        .font(.system(size: 12, weight: .semibold))
+
+                    Toggle(L10n.t("Uygulama açılınca otomatik başlat", "Auto-start Keep Awake on launch", lang: lang), isOn: Binding(
+                        get: { state.settings.awakeAutoStart },
+                        set: { v in state.updateSettings { $0.awakeAutoStart = v } }
+                    ))
+                    .font(.system(size: 12))
+
+                    Toggle(L10n.t("Pilde %20 altına düşünce otomatik durdur", "Auto-stop below 20% on battery", lang: lang), isOn: Binding(
+                        get: { state.settings.awakeStopOnLowBattery },
+                        set: { v in state.updateSettings { $0.awakeStopOnLowBattery = v } }
+                    ))
+                    .font(.system(size: 12))
+                }
 
                 Divider().opacity(0.4)
 
