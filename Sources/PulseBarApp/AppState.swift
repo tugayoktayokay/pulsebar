@@ -270,10 +270,10 @@ final class AppState: ObservableObject {
     func menuBarTitle() -> String {
         var parts: [String] = []
         if settings.showCPUInMenuBar {
-            parts.append(String(format: "%d%%", Int(snapshot.cpuPercent.rounded())))
+            parts.append(String(format: "CPU %d%%", Int(snapshot.cpuPercent.rounded())))
         }
         if settings.showRAMInMenuBar {
-            parts.append(SystemSnapshot.formatGB(snapshot.memoryUsedGB))
+            parts.append("RAM \(SystemSnapshot.formatGB(snapshot.memoryUsedGB))")
         }
         let body = parts.isEmpty ? "" : parts.joined(separator: " · ")
         if isAwake {
