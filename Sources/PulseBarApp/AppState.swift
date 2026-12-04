@@ -16,11 +16,15 @@ final class AppState: ObservableObject {
     @Published var hostResults: [UUID: HostProbeResult] = [:]
     @Published var isProbingHosts: Bool = false
     @Published var launchAtLogin: Bool = false
+    @Published var launchAtLoginError: String?
+    @Published var isInApplicationsFolder: Bool = false
+    @Published var portFeedback: String?
 
     private let store = SettingsStore()
     private let sampler = SystemMetricsSampler()
     private let awakeController = AwakeController()
     private var timer: Timer?
+    private var awakeTickTimer: Timer?
     private var isPopoverOpen = false
 
     var onStatusBarUpdate: (() -> Void)?
@@ -30,11 +34,14 @@ final class AppState: ObservableObject {
         self.settings = loaded
         self.snapshot = sampler.sample()
         self.launchAtLogin = Self.readLaunchAtLogin()
+        self.isInApplicationsFolder = Bundle.main.bundlePath.hasPrefix("/Applications/")
         startTimer()
     }
 
     func setPopoverOpen(_ open: Bool) {
         isPopoverOpen = open
+        isInApplicationsFolder = Bundle.main.bundlePath.hasPrefix("/Applications/")
+        updateAwakeCountdownTimer()
         if open {
             refreshMetrics()
             refreshPorts()
@@ -67,7 +74,30 @@ final class AppState: ObservableObject {
             }
         }
         syncAwakeState()
+        updateAwakeCountdownTimer()
         onStatusBarUpdate?()
+    }
+
+    func toggleAwakeWithHUD() {
+        toggleAwake()
+        let lang = settings.language
+        NSSound(named: "Pop")?.play()
+        if isAwake {
+            let durLabel = awakeDuration.shortLabel(isTurkish: L10n.isTurkish(lang))
+            FloatingHUDController.shared.showToast(
+                icon: "bolt.fill",
+                title: L10n.t("Uyanık Tut Aktif", "Keep Awake Active", lang: lang),
+                subtitle: L10n.t("Süre: \(durLabel) (⌥⇧A ile kapat)", "Duration: \(durLabel) (⌥⇧A to disable)", lang: lang),
+                tint: .orange
+            )
+        } else {
+            FloatingHUDController.shared.showToast(
+                icon: "moon.zzz.fill",
+                title: L10n.t("Uyanık Tut Kapatıldı", "Keep Awake Disabled", lang: lang),
+                subtitle: L10n.t("Normal uyku düzenine dönüldü", "Normal display sleep restored", lang: lang),
+                tint: .secondary
+            )
+        }
     }
 
     func refreshMetrics() {
@@ -93,9 +123,38 @@ final class AppState: ObservableObject {
     }
 
     func killPort(_ port: ListeningPort, force: Bool = false) {
-        _ = PortScanner.killProcess(pid: port.pid, force: force)
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) { [weak self] in
+        let lang = settings.language
+        let ok = PortScanner.killProcess(pid: port.pid, force: force)
+        if !ok {
+            let msg = L10n.t(
+                "PID \(port.pid) sonlandırılamadı (yetki/EPERM veya süreç kapalı).",
+                "Failed to stop PID \(port.pid) (permission denied or already exited).",
+                lang: lang
+            )
+            showPortFeedback(msg)
+            FloatingHUDController.shared.showToast(icon: "exclamationmark.triangle.fill", title: msg, tint: .red)
+            return
+        }
+
+        let signalName = force ? "SIGKILL" : "SIGTERM"
+        let msg = L10n.t(
+            ":\(port.port) (\(port.processName)) için \(signalName) gönderildi",
+            "Sent \(signalName) to :\(port.port) (\(port.processName))",
+            lang: lang
+        )
+        showPortFeedback(msg)
+        NSSound(named: "Tink")?.play()
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.45) { [weak self] in
             self?.refreshPorts()
+        }
+    }
+
+    private func showPortFeedback(_ message: String) {
+        portFeedback = message
+        DispatchQueue.main.asyncAfter(deadline: .now() + 2.8) { [weak self] in
+            if self?.portFeedback == message {
+                self?.portFeedback = nil
+            }
         }
     }
 
@@ -150,6 +209,7 @@ final class AppState: ObservableObject {
     }
 
     func setLaunchAtLogin(_ enabled: Bool) {
+        launchAtLoginError = nil
         if #available(macOS 13.0, *) {
             do {
                 if enabled {
@@ -158,7 +218,11 @@ final class AppState: ObservableObject {
                     try SMAppService.mainApp.unregister()
                 }
             } catch {
-                // Ignore if running outside /Applications bundle
+                launchAtLoginError = L10n.t(
+                    "Girişte başlatma için uygulamayı /Applications içine taşıyın.",
+                    "Move the app to /Applications to enable Launch at Login.",
+                    lang: settings.language
+                )
             }
         }
         launchAtLogin = Self.readLaunchAtLogin()
@@ -183,6 +247,27 @@ final class AppState: ObservableObject {
         isAwake = awakeController.isActive
         awakeDuration = awakeController.activeDuration
         awakeRemaining = awakeController.remainingFormatted()
+    }
+
+    private func updateAwakeCountdownTimer() {
+        awakeTickTimer?.invalidate()
+        awakeTickTimer = nil
+        guard isPopoverOpen && isAwake else { return }
+        let t = Timer(timeInterval: 1.0, repeats: true) { [weak self] _ in
+            Task { @MainActor in
+                guard let self else { return }
+                if self.awakeController.checkExpiration() {
+                    self.syncAwakeState()
+                    self.updateAwakeCountdownTimer()
+                    self.onStatusBarUpdate?()
+                } else {
+                    self.awakeRemaining = self.awakeController.remainingFormatted()
+                }
+            }
+        }
+        t.tolerance = 0.2
+        RunLoop.main.add(t, forMode: .common)
+        awakeTickTimer = t
     }
 
     private func startTimer() {

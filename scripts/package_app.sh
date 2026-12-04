@@ -3,7 +3,7 @@ set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 APP_NAME="PulseBar"
-VERSION="1.0.0"
+VERSION="1.1.0"
 BUNDLE_ID="dev.tugayoktayokay.pulsebar"
 DIST_DIR="$ROOT/dist"
 APP_BUNDLE="$DIST_DIR/$APP_NAME.app"

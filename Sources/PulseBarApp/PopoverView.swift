@@ -349,6 +349,23 @@ struct PopoverView: View {
             .padding(.horizontal, 12)
             .padding(.top, 10)
 
+            if let fb = state.portFeedback {
+                HStack(spacing: 6) {
+                    Image(systemName: "info.circle.fill")
+                        .font(.system(size: 11))
+                        .foregroundColor(.accentColor)
+                    Text(fb)
+                        .font(.system(size: 10.5, weight: .medium))
+                        .lineLimit(1)
+                    Spacer()
+                }
+                .padding(.horizontal, 10)
+                .padding(.vertical, 5)
+                .background(Color.accentColor.opacity(0.11))
+                .clipShape(RoundedRectangle(cornerRadius: 6))
+                .padding(.horizontal, 12)
+            }
+
             if state.isScanningPorts && state.listeningPorts.isEmpty {
                 Spacer()
                 ProgressView().controlSize(.small)
@@ -407,10 +424,20 @@ struct PopoverView: View {
             } label: {
                 Image(systemName: "xmark.circle.fill")
                     .font(.system(size: 12))
-                    .foregroundColor(.red.opacity(0.8))
+                    .foregroundColor(.orange)
             }
             .buttonStyle(.plain)
             .help(L10n.t("Süreci Sonlandır (SIGTERM)", "Terminate Process (SIGTERM)", lang: lang))
+
+            Button {
+                state.killPort(item, force: true)
+            } label: {
+                Image(systemName: "bolt.slash.fill")
+                    .font(.system(size: 11))
+                    .foregroundColor(.red)
+            }
+            .buttonStyle(.plain)
+            .help(L10n.t("Zorla Öldür (SIGKILL)", "Force Kill (SIGKILL)", lang: lang))
         }
         .padding(.horizontal, 9)
         .padding(.vertical, 6)
@@ -566,11 +593,47 @@ struct PopoverView: View {
 
                 Divider().opacity(0.4)
 
+                VStack(alignment: .leading, spacing: 6) {
+                    Text(L10n.t("Kurulum & Kısayollar", "Setup & Shortcuts", lang: lang))
+                        .font(.system(size: 12, weight: .semibold))
+
+                    HStack {
+                        Label(L10n.t("Uyanık Tut Aç/Kapat", "Toggle Keep Awake", lang: lang), systemImage: "bolt.fill")
+                            .font(.system(size: 11.5))
+                        Spacer()
+                        Text("⌥ ⇧ A")
+                            .font(.system(size: 11, weight: .bold, design: .monospaced))
+                            .padding(.horizontal, 6)
+                            .padding(.vertical, 2)
+                            .background(Color.orange.opacity(0.16))
+                            .clipShape(RoundedRectangle(cornerRadius: 4))
+                    }
+
+                    HStack {
+                        Image(systemName: state.isInApplicationsFolder ? "checkmark.circle.fill" : "info.circle.fill")
+                            .foregroundColor(state.isInApplicationsFolder ? .green : .secondary)
+                            .font(.system(size: 11))
+                        Text(state.isInApplicationsFolder
+                             ? L10n.t("/Applications içinde kurulu", "Installed in /Applications", lang: lang)
+                             : L10n.t("Girişte başlatma için /Applications'a taşıyın", "Move to /Applications for Login Item", lang: lang))
+                            .font(.system(size: 10.5))
+                            .foregroundColor(.secondary)
+                    }
+                }
+
+                Divider().opacity(0.4)
+
                 Toggle(L10n.t("Oturum açıldığında başlat", "Launch at login", lang: lang), isOn: Binding(
                     get: { state.launchAtLogin },
                     set: { state.setLaunchAtLogin($0) }
                 ))
                 .font(.system(size: 12))
+
+                if let loginErr = state.launchAtLoginError {
+                    Text(loginErr)
+                        .font(.system(size: 10.5))
+                        .foregroundColor(.orange)
+                }
             }
             .padding(14)
         }

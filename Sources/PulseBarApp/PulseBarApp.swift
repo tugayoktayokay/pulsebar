@@ -1,5 +1,6 @@
 import AppKit
 import SwiftUI
+import Carbon
 import PulseBarCore
 
 @main
@@ -37,6 +38,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
             self?.updateStatusButton()
         }
         updateStatusButton()
+
+        // Global shortcut: Option + Shift + A (keyCode 0 = 'A') -> Toggle Keep Awake with HUD
+        GlobalHotKeyManager.shared.register(
+            keyCode: 0,
+            modifiers: UInt32(optionKey | shiftKey)
+        ) { [weak self] in
+            self?.state.toggleAwakeWithHUD()
+        }
     }
 
     private func updateStatusButton() {
